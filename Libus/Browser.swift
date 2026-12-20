@@ -14,6 +14,8 @@ final class Browser: ObservableObject {
     @Published var history = read("history") { didSet { save(history, "history") } }
     @Published var stars = read("stars") { didSet { save(stars, "stars") } }
     let downloads = Downloads()
+    @Published var locked = UserDefaults.standard.bool(forKey: "appLock")
+    @Published var closed: [Page] = []
     @Published var shield: WKContentRuleList?
     @Published var compiling = false
     @Published var shieldError = false
@@ -32,7 +34,7 @@ final class Browser: ObservableObject {
         UserDefaults.standard.set(try? JSONEncoder().encode(items), forKey: key)
     }
     init() {
-        add()
+        restore()
         if UserDefaults.standard.bool(forKey: "blockAds") { setBlocking(true) }
     }
     func add(_ secret: Bool = false, request: URLRequest? = nil) {
@@ -42,10 +44,14 @@ final class Browser: ObservableObject {
         if let request { t.web.load(request) }
     }
     func close(_ t: Tab) {
+        if !t.secret && !t.protected, let page = t.page {
+            closed = [page] + Array(closed.prefix(19))
+        }
         t.web.stopLoading()
         tabs.removeAll { $0.id == t.id }
         if tabs.isEmpty { add() }
         else if selected == t.id, let last = tabs.last { selected = last.id }
+        checkpoint()
     }
 }
 
@@ -83,6 +89,10 @@ final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate,
     let id = UUID()
     let web: WKWebView
     var needsRefresh = false
+    var pending: URL?
+    @Published var group = ""
+    @Published var protected = false
+    @Published var desktop = false
     let secret: Bool
     weak var owner: Browser?
     @Published var page: Page?
@@ -98,8 +108,13 @@ final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate,
         if secret { config.websiteDataStore = .nonPersistent() }
         if let rules = owner.shield { config.userContentController.add(rules) }
         config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        if UserDefaults.standard.object(forKey: "location") as? Bool == false {
+            config.userContentController.addUserScript(WKUserScript(source: "Object.defineProperty(navigator,'geolocation',{value:undefined})", injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
+        web.isFindInteractionEnabled = true
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -127,7 +142,9 @@ final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate,
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         sync()
-        guard !secret, let owner, let page else { return }
+        applyStyles()
+        guard !secret, !protected, let owner, let page else { return }
+        owner.checkpoint()
         owner.history = [page] + Array(owner.history.filter { $0.url != page.url }.prefix(499))
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -142,13 +159,20 @@ final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate,
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if navigationAction.targetFrame == nil {
+            if navigationAction.navigationType != .linkActivated && UserDefaults.standard.object(forKey: "popups") as? Bool != false { return }
             capture()
-            owner?.add(secret, request: navigationAction.request)
+            owner?.add(secret || protected, request: navigationAction.request)
         }
         return nil
     }
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(UserDefaults.standard.object(forKey: "media") as? Bool == false ? .deny : .prompt)
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        if navigationAction.targetFrame?.isMainFrame == true {
+            preferences.preferredContentMode = desktop ? .desktop : .mobile
+        }
+        decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow, preferences)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         let attachment = (navigationResponse.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true

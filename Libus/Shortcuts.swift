@@ -26,7 +26,7 @@ struct StartLinks: View {
                         Button { open(page.url) } label: {
                             let stack = row ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout())
                             stack {
-                                Text(String((page.url.host ?? "L").replacingOccurrences(of: "www.", with: "").prefix(1)).uppercased())
+                                ShortcutGlyph(page: page, fallback: String((page.url.host ?? "L").replacingOccurrences(of: "www.", with: "").prefix(1)).uppercased())
                                     .font(.title3.bold()).frame(width: 46, height: 46)
                                     .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 15))
                                 if labels || row {
@@ -35,6 +35,7 @@ struct StartLinks: View {
                                 if row { Spacer(); Image(systemName: "chevron.right") }
                             }
                         }.accessibilityLabel(page.title)
+                        .contextMenu { IconChoices(page: page) }
                     }
                 }
             }
@@ -101,5 +102,31 @@ struct LinkSettings: View {
                 }
             }
         }.navigationTitle("Стартовая страница").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ShortcutGlyph: View {
+    let page: Page
+    let fallback: String
+    @AppStorage("glyphs") var glyphs = Data()
+    var body: some View {
+        let map = (try? JSONDecoder().decode([String:String].self, from: glyphs)) ?? [:]
+        Text(map[page.url.absoluteString] ?? fallback)
+    }
+}
+
+struct IconChoices: View {
+    let page: Page
+    @AppStorage("glyphs") var glyphs = Data()
+    var body: some View {
+        Menu("Значок") {
+            ForEach(["⭐️","🎬","💻","📚","🎧","🎮","🌐","❤️","Сбросить"], id: \.self) { icon in
+                Button(icon) {
+                    var map = (try? JSONDecoder().decode([String:String].self, from: glyphs)) ?? [:]
+                    map[page.url.absoluteString] = icon == "Сбросить" ? nil : icon
+                    glyphs = (try? JSONEncoder().encode(map)) ?? Data()
+                }
+            }
+        }
     }
 }

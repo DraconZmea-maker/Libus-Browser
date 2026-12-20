@@ -1,26 +1,27 @@
 import SwiftUI
 import WebKit
+import VisionKit
 
 @main
 struct LibusApp: App {
+    @StateObject private var studio = Studio()
     @StateObject private var browser = Browser()
     @AppStorage("theme") var theme = "Системная"
     @AppStorage("accent") var accent = "Индиго"
     var body: some Scene {
         WindowGroup {
-            Group {
-                if let tab = browser.tabs.first(where: { $0.id == browser.selected }) {
-                    Screen(tab: tab).id(tab.id)
-                }
-            }
+            Gate()
             .environmentObject(browser)
-            .tint(accent == "Мята" ? Color.teal : accent == "Роза" ? .pink : .indigo)
+            .environmentObject(studio)
+            .task { await browser.updateFilters() }
+            .tint(accent == "Свой" ? studio.look.color : accent == "Мята" ? Color.teal : accent == "Роза" ? .pink : .indigo)
             .preferredColorScheme(theme == "Тёмная" ? .dark : theme == "Светлая" ? .light : nil)
         }
     }
 }
 
 enum Panel: String, Identifiable {
+    case reader = "Чтение", cinema = "Libus Cinema", scripts = "Libus Scripts", qr = "Нажми на QR-код", vault = "Libus Vault"
     case links = "Стартовая страница", tabs = "Вкладки", history = "История", stars = "Избранное", downloads = "Загрузки", settings = "Настройки"
     var id: String { rawValue }
 }
@@ -28,6 +29,11 @@ enum Panel: String, Identifiable {
 struct Screen: View {
     @EnvironmentObject var browser: Browser
     @ObservedObject var tab: Tab
+    @EnvironmentObject var studio: Studio
+    @State private var fullscreen = false
+    @State private var second: UUID?
+    @State private var scanned = ""
+    @State private var reviewScan = false
     @State private var draft = ""
     @FocusState private var editing: Bool
     @State private var panel: Panel?
@@ -44,7 +50,7 @@ struct Screen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if top { address }
+            if top && !fullscreen { address }
             ZStack {
                 WebSurface(web: tab.web)
                 if tab.page == nil {
@@ -57,23 +63,42 @@ struct Screen: View {
                     }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18)).padding()
                 }
             }
+            if let second, let another = browser.tabs.first(where: { $0.id == second && !$0.protected }) {
+                HStack {
+                    Text(another.web.url?.host ?? "Libus Split").lineLimit(1)
+                    Spacer()
+                    Button("Закрыть разделение") { self.second = nil }
+                }.padding(.horizontal)
+                WebSurface(web: another.web).id(another.id)
+            }
             if tab.busy { ProgressView().controlSize(.small) }
-            if !top { address }
-            if !editing { controls }
+            if !top && !fullscreen { address }
+            if !editing && !fullscreen { controls }
         }
         .background(Color(uiColor: .secondarySystemBackground))
-        .onAppear {
-            if tab.needsRefresh {
-                tab.needsRefresh = false
-                tab.web.reload()
+        .overlay(alignment: .topTrailing) {
+            if fullscreen {
+                Button { fullscreen = false } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left").padding().background(.regularMaterial, in: Circle())
+                }.padding()
             }
         }
+        .statusBarHidden(fullscreen)
+        .onAppear { browser.activate() }
+        .alert("Открыть ссылку?", isPresented: $reviewScan) {
+            Button("Открыть") {
+                defer { scanned = "" }
+                if let url = URL(string: scanned), ["https","http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil { tab.open(url) }
+                else { tab.failure = "QR-код не содержит веб-ссылку" }
+            }
+            Button("Отмена", role: .cancel) { scanned = "" }
+        } message: { Text(scanned) }
         .disabled(browser.compiling)
         .alert("Фильтр не загрузился", isPresented: $browser.shieldError) {
             Button("Повторить") { browser.setBlocking(true) }
             Button("Отключить", role: .cancel) { browser.setBlocking(false) }
         } message: { Text("Сейчас реклама не блокируется.") }
-        .sheet(item: $panel) { item in
+        .sheet(item: $panel, onDismiss: { if !scanned.isEmpty { reviewScan = true } }) { item in
             NavigationStack {
                 content(item).navigationTitle(item.rawValue)
                     .toolbar { Button("Готово") { panel = nil } }
@@ -99,6 +124,14 @@ struct Screen: View {
                 }
                 if !tab.secret && !above { shortcuts }
             }.padding(24).padding(.top, 56)
+        }.background {
+            if let image = studio.wallpaper, !tab.secret {
+                GeometryReader { geo in
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .blur(radius: studio.look.blur).opacity(studio.look.opacity).clipped()
+                }
+            }
         }.background(LinearGradient(colors: [Color.accentColor.opacity(0.19), .clear], startPoint: .topLeading, endPoint: .bottomTrailing).background(Color(uiColor: .systemBackground)))
     }
 
@@ -152,6 +185,7 @@ struct Screen: View {
             }
             Spacer()
             Menu {
+                extraActions
                 Button("Новая вкладка") { tab.capture(); browser.add() }
                 Button("Инкогнито") { tab.capture(); browser.add(true) }
                 if let page = tab.page {
@@ -170,6 +204,7 @@ struct Screen: View {
                 Button("Настройки") { panel = .settings }
             } label: { Image(systemName: "ellipsis.circle") }
         }.font(.title3).padding(.horizontal, 24).frame(height: 48)
+        .environment(\.layoutDirection, studio.look.reverse ? .rightToLeft : .leftToRight)
     }
 
     @ViewBuilder func content(_ item: Panel) -> some View {
@@ -188,39 +223,26 @@ struct Screen: View {
                 } footer: {
                     Text("Действует во всех вкладках. Текущая страница перезагрузится, остальные обновятся при открытии. Если сайт работает некорректно, отключи фильтр.")
                 }
+                NavigationLink("Фильтры и исключения") { ShieldPanel(host: tab.web.url?.host ?? "") }
+                NavigationLink("Libus Studio") { StudioPanel() }
+                NavigationLink("Приватность") { Privacy() }
                 NavigationLink("Стартовая страница") { LinkSettings() }
                 Picker("Поиск", selection: $engine) { ForEach(Address.engines, id: \.self) { Text($0) } }
                 Picker("Тема", selection: $theme) { ForEach(["Системная", "Светлая", "Тёмная"], id: \.self) { Text($0) } }
-                Picker("Цвет", selection: $accent) { ForEach(["Индиго", "Мята", "Роза"], id: \.self) { Text($0) } }
+                Picker("Цвет", selection: $accent) { ForEach(["Индиго", "Мята", "Роза", "Свой"], id: \.self) { Text($0) } }
                 Toggle("Адресная строка сверху", isOn: $top)
-                Text("Libus Browser 0.2").foregroundStyle(.secondary)
+                Text("Libus Browser 0.3").foregroundStyle(.secondary)
             }
         case .downloads: FileList(downloads: browser.downloads)
-        case .tabs:
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
-                    ForEach(browser.tabs) { other in
-                        VStack {
-                            HStack {
-                                Text(other.secret ? "Инкогнито" : other.page?.title ?? "Новая").lineLimit(1)
-                                Spacer()
-                                Button { browser.close(other) } label: { Image(systemName: "xmark.circle.fill") }
-                            }
-                            Button {
-                                panel = nil
-                                browser.selected = other.id
-                            } label: {
-                                ZStack {
-                                    Color.accentColor.opacity(0.08)
-                                    if let image = other.preview, !other.secret {
-                                        Image(uiImage: image).resizable().scaledToFit()
-                                    } else { Image(systemName: other.secret ? "theatermasks" : "globe").font(.largeTitle) }
-                                }.frame(height: 165)
-                            }
-                        }.padding(10).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    }
-                }.padding()
-            }
+        case .tabs: TabShelf()
+        case .reader: Article(web: tab.web)
+        case .cinema: Cinema(tab: tab)
+        case .scripts: SiteTools(tab: tab)
+        case .vault: Vault(downloads: browser.downloads)
+        case .qr:
+            if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+                QRView { scanned = $0; panel = nil }
+            } else { Text("Камера недоступна. Проверь разрешения iPhone.") }
         case .history, .stars:
             let history = item == .history
             let pages = history ? browser.history : browser.stars
@@ -237,7 +259,7 @@ struct Screen: View {
                     else { browser.stars.remove(atOffsets: offsets) }
                 }
                 if history && !pages.isEmpty {
-                    Button("Очистить историю", role: .destructive) { browser.history = [] }
+                    Button("Очистить историю", role: .destructive) { browser.history = []; browser.closed = [] }
                 }
             }.overlay { if pages.isEmpty { Text("Здесь пока пусто").foregroundStyle(.secondary) } }
         }
@@ -259,5 +281,54 @@ struct FileList: View {
                     }
             }
         }.onAppear { downloads.refresh() }
+    }
+}
+
+extension Screen {
+    @ViewBuilder var extraActions: some View {
+        if tab.page != nil {
+            Menu("Страница") {
+                Button("Найти на странице") { tab.web.findInteraction?.presentFindNavigator(showingReplace: false) }
+                Button(tab.desktop ? "Мобильная версия" : "Версия для ПК") {
+                    tab.desktop.toggle()
+                    tab.web.reload()
+                }
+                Button("Чтение и перевод") { panel = .reader }
+                Button("Сохранить PDF") { tab.pdf() }
+                Button("На весь экран") { fullscreen = true }
+                Button("Libus Cinema") { panel = .cinema }
+                Button("Стили и скрипты") { panel = .scripts }
+            }
+        }
+        if !browser.closed.isEmpty && !tab.secret {
+            Menu("Недавно закрытые") {
+                ForEach(Array(browser.closed.enumerated()), id: \.offset) { index, page in
+                    Button(page.title) {
+                        if browser.closed.indices.contains(index) { browser.closed.remove(at: index) }
+                        browser.add(request: URLRequest(url: page.url))
+                    }
+                }
+            }
+        }
+        let choices = browser.tabs.filter { $0.id != tab.id && $0.secret == tab.secret && !$0.protected && ($0.page != nil || $0.pending != nil) }
+        if !choices.isEmpty {
+            Menu("Libus Split") {
+                ForEach(choices) { other in
+                    Button(other.page?.title ?? other.pending?.host ?? "Сайт") {
+                        if let url = other.pending { other.pending = nil; other.open(url) }
+                        if other.needsRefresh { other.needsRefresh = false; other.web.reload() }
+                        second = other.id
+                    }
+                }
+            }
+        }
+        Button("Защищённая вкладка") {
+            authorize({
+                browser.add(true)
+                browser.tabs.last?.protected = true
+            }, failed: { tab.failure = "Не удалось подтвердить личность" })
+        }
+        Button("QR-сканер") { panel = .qr }
+        Button("Libus Vault") { panel = .vault }
     }
 }
