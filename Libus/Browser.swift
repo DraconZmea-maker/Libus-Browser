@@ -82,7 +82,8 @@ final class Downloads: NSObject, ObservableObject, WKDownloadDelegate {
 final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
     let id = UUID()
     let web: WKWebView
-    var needsRefresh = false\n    let secret: Bool
+    var needsRefresh = false
+    let secret: Bool
     weak var owner: Browser?
     @Published var page: Page?
     @Published var busy = false
