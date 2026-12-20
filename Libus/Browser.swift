@@ -14,6 +14,16 @@ final class Browser: ObservableObject {
     @Published var history = read("history") { didSet { save(history, "history") } }
     @Published var stars = read("stars") { didSet { save(stars, "stars") } }
     let downloads = Downloads()
+    @Published var shield: WKContentRuleList?
+    @Published var compiling = false
+    @Published var shieldError = false
+    @Published var pins = read("pins") { didSet { save(pins, "pins") } }
+
+    func pin(_ page: Page) {
+        pins.removeAll { $0.url == page.url }
+        pins.insert(page, at: 0)
+        UserDefaults.standard.set("Закреплённые", forKey: "source")
+    }
 
     private static func read(_ key: String) -> [Page] {
         (try? JSONDecoder().decode([Page].self, from: UserDefaults.standard.data(forKey: key) ?? Data())) ?? []
@@ -21,7 +31,10 @@ final class Browser: ObservableObject {
     private func save(_ items: [Page], _ key: String) {
         UserDefaults.standard.set(try? JSONEncoder().encode(items), forKey: key)
     }
-    init() { add() }
+    init() {
+        add()
+        if UserDefaults.standard.bool(forKey: "blockAds") { setBlocking(true) }
+    }
     func add(_ secret: Bool = false, request: URLRequest? = nil) {
         let t = Tab(secret, owner: self)
         tabs.append(t)
@@ -69,7 +82,7 @@ final class Downloads: NSObject, ObservableObject, WKDownloadDelegate {
 final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
     let id = UUID()
     let web: WKWebView
-    let secret: Bool
+    var needsRefresh = false\n    let secret: Bool
     weak var owner: Browser?
     @Published var page: Page?
     @Published var busy = false
@@ -82,6 +95,7 @@ final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate,
         self.owner = owner
         let config = WKWebViewConfiguration()
         if secret { config.websiteDataStore = .nonPersistent() }
+        if let rules = owner.shield { config.userContentController.add(rules) }
         config.allowsInlineMediaPlayback = true
         web = WKWebView(frame: .zero, configuration: config)
         super.init()

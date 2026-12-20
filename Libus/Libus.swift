@@ -21,7 +21,7 @@ struct LibusApp: App {
 }
 
 enum Panel: String, Identifiable {
-    case tabs = "Вкладки", history = "История", stars = "Избранное", downloads = "Загрузки", settings = "Настройки"
+    case links = "Стартовая страница", tabs = "Вкладки", history = "История", stars = "Избранное", downloads = "Загрузки", settings = "Настройки"
     var id: String { rawValue }
 }
 
@@ -35,6 +35,12 @@ struct Screen: View {
     @AppStorage("theme") var theme = "Системная"
     @AppStorage("accent") var accent = "Индиго"
     @AppStorage("top") var top = false
+
+    @AppStorage("above") var above = true
+
+    var shortcuts: some View {
+        StartLinks(open: { tab.open($0) }, configure: { panel = .links })
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,6 +62,17 @@ struct Screen: View {
             if !editing { controls }
         }
         .background(Color(uiColor: .secondarySystemBackground))
+        .onAppear {
+            if tab.needsRefresh {
+                tab.needsRefresh = false
+                tab.web.reload()
+            }
+        }
+        .disabled(browser.compiling)
+        .alert("Фильтр не загрузился", isPresented: $browser.shieldError) {
+            Button("Повторить") { browser.setBlocking(true) }
+            Button("Отключить", role: .cancel) { browser.setBlocking(false) }
+        } message: { Text("Сейчас реклама не блокируется.") }
         .sheet(item: $panel) { item in
             NavigationStack {
                 content(item).navigationTitle(item.rawValue)
@@ -75,29 +92,24 @@ struct Screen: View {
                     Text("История этой вкладки не сохранится. Скачанные файлы останутся на устройстве.")
                         .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
+                if !tab.secret && above { shortcuts }
                 Button { editing = true } label: {
                     HStack { Image(systemName: "magnifyingglass"); Text("Поиск через " + engine); Spacer() }
                         .padding().background(.regularMaterial, in: Capsule())
                 }
-                if !tab.secret {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 88))], spacing: 18) {
-                        ForEach(Array(browser.stars.prefix(9))) { page in
-                            Button { tab.open(page.url) } label: {
-                                VStack {
-                                    Text(String((page.url.host ?? "L").prefix(1)).uppercased())
-                                        .font(.title2.bold()).frame(width: 50, height: 50).background(.thinMaterial, in: Circle())
-                                    Text(page.title).font(.caption).lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                }
+                if !tab.secret && !above { shortcuts }
             }.padding(24).padding(.top, 56)
         }.background(LinearGradient(colors: [Color.accentColor.opacity(0.19), .clear], startPoint: .topLeading, endPoint: .bottomTrailing).background(Color(uiColor: .systemBackground)))
     }
 
     var address: some View {
         HStack {
+            if browser.compiling {
+                ProgressView().controlSize(.small)
+            } else if browser.shield != nil {
+                Button { panel = .settings } label: { Image(systemName: "shield.fill") }
+                    .accessibilityLabel("Блокировка рекламы включена")
+            }
             Image(systemName: tab.secret ? "theatermasks.fill" : tab.web.hasOnlySecureContent && tab.page != nil ? "lock.fill" : "globe")
             TextField("Адрес или поиск", text: $draft)
                 .focused($editing).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -145,6 +157,7 @@ struct Screen: View {
                 if let page = tab.page {
                     ShareLink(item: page.url)
                     if !tab.secret {
+                        Button("Закрепить на стартовой") { browser.pin(page) }
                         Button(browser.stars.contains { $0.url == page.url } ? "Убрать из избранного" : "В избранное") {
                             if browser.stars.contains(where: { $0.url == page.url }) { browser.stars.removeAll { $0.url == page.url } }
                             else { browser.stars.insert(page, at: 0) }
@@ -161,13 +174,26 @@ struct Screen: View {
 
     @ViewBuilder func content(_ item: Panel) -> some View {
         switch item {
+        case .links: LinkSettings()
         case .settings:
             Form {
+                Section {
+                    Toggle("Блокировка рекламы", isOn: Binding(
+                        get: { browser.shield != nil },
+                        set: { browser.setBlocking($0) }
+                    )).disabled(browser.compiling)
+                    if browser.compiling { ProgressView("Подготовка фильтра…") }
+                } header: {
+                    Text("Libus Shield")
+                } footer: {
+                    Text("Действует во всех вкладках. Текущая страница перезагрузится, остальные обновятся при открытии. Если сайт работает некорректно, отключи фильтр.")
+                }
+                NavigationLink("Стартовая страница") { LinkSettings() }
                 Picker("Поиск", selection: $engine) { ForEach(Address.engines, id: \.self) { Text($0) } }
                 Picker("Тема", selection: $theme) { ForEach(["Системная", "Светлая", "Тёмная"], id: \.self) { Text($0) } }
                 Picker("Цвет", selection: $accent) { ForEach(["Индиго", "Мята", "Роза"], id: \.self) { Text($0) } }
                 Toggle("Адресная строка сверху", isOn: $top)
-                Text("Libus Browser 0.1").foregroundStyle(.secondary)
+                Text("Libus Browser 0.2").foregroundStyle(.secondary)
             }
         case .downloads: FileList(downloads: browser.downloads)
         case .tabs:
