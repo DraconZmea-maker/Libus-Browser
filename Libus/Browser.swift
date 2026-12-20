@@ -159,7 +159,7 @@ final class Tab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate,
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if navigationAction.targetFrame == nil {
-            if navigationAction.navigationType != .linkActivated && UserDefaults.standard.object(forKey: "popups") as? Bool != false { return }
+            if navigationAction.navigationType != .linkActivated && UserDefaults.standard.object(forKey: "popups") as? Bool != false { return nil }
             capture()
             owner?.add(secret || protected, request: navigationAction.request)
         }
