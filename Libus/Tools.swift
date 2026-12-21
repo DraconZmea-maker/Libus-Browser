@@ -60,7 +60,7 @@ struct SiteTools: View {
                 Text("CSS для этого сайта")
                 TextEditor(text: $css).font(.body.monospaced()).frame(minHeight: 80)
                 Button("Применить стиль") {
-                    if !tab.secret && !tab.protected { UserDefaults.standard.set(css, forKey: "css." + host) }
+                    if tab.recordable { UserDefaults.standard.set(css, forKey: "css." + host) }
                     tab.style(css)
                     dismiss()
                 }
@@ -116,14 +116,14 @@ extension Tab {
           setTimeout(()=>{window.removeEventListener('click',pick,true);resolve('')},15000);
         })
         """, arguments: [:], in: nil, in: .defaultClient) { [weak self] result in
-            guard let self, !self.secret, !self.protected, self.web.url?.host == host,
+            guard let self, self.recordable, self.web.url?.host == host,
                   case .success(let value) = result, let selector = value as? String, !selector.isEmpty else { return }
             let d = UserDefaults.standard
             d.set((d.stringArray(forKey: "hide." + host) ?? []) + [selector], forKey: "hide." + host)
         }
     }
     func applyStyles() {
-        guard !secret, let host = web.url?.host else { return }
+        guard recordable, let host = web.url?.host else { return }
         let d = UserDefaults.standard
         if let css = d.string(forKey: "css." + host) { style(css) }
         if let selectors = d.stringArray(forKey: "hide." + host) {

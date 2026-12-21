@@ -74,7 +74,7 @@ extension Browser {
     }
 
     private func applyShield(_ list: WKContentRuleList?) {
-        for tab in tabs {
+        for tab in tabs where tab.currentPolicy == nil {
             let controller = tab.web.configuration.userContentController
             if let old = shield { controller.remove(old) }
             if let list { controller.add(list) }

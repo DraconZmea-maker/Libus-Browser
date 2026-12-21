@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><p id="a">Привет мир!</p><div id="ad">Реклама</div>
+<script src="../Libus/PageEditor.js"></script>
+<script>
+(async()=>{
+ const check=(v)=>{if(!v)throw Error('test failed')};
+ const a=document.querySelector('#a'),ad=document.querySelector('#ad');
+ const t=a.firstChild;getSelection().setBaseAndExtent(t,7,t,10);
+ const text=await libus.edit({mode:'text',fx:0,id:'1'});
+ check(a.innerText==='Привет !');
+ await libus.edit({mode:'undo'});check(a.innerText==='Привет мир!');
+ let banner;
+ for(let fx=0;fx<5;fx++){
+  const promise=libus.edit({mode:'hide',fx,id:'2'});
+  ad.click();banner=await promise;check(ad.style.display==='none');
+  await libus.edit({mode:'undo'});check(ad.style.display!=='none');
+ }
+ await libus.replay([banner.rule,text.rule]);
+ check(ad.style.display==='none'&&a.innerText==='Привет !');
+ document.body.dataset.test='passed';
+})().catch(err=>{document.body.dataset.test=String(err)});
+</script>

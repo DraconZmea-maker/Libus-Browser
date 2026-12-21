@@ -14,7 +14,7 @@ extension Browser {
         guard defaults.object(forKey: "restore") as? Bool != false,
               let data = defaults.data(forKey: "session"),
               let items = try? JSONDecoder().decode([SavedTab].self, from: data) else { add(); return }
-        for item in items where ["https","http"].contains(item.url.scheme ?? "") {
+        for item in items where Policy.remember(item.url) && ["https","http"].contains(item.url.scheme ?? "") {
             let t = Tab(false, owner: self)
             t.pending = item.url
             t.group = item.group
@@ -32,7 +32,7 @@ extension Browser {
         }
         let items: [SavedTab] = tabs.compactMap { t in
             guard !t.secret, !t.protected, let url = t.pending ?? t.web.url,
-                  ["https","http"].contains(url.scheme ?? "") else { return nil }
+                  Policy.remember(url), ["https","http"].contains(url.scheme ?? "") else { return nil }
             return SavedTab(url: url, group: t.group, current: t.id == selected)
         }
         d.set(try? JSONEncoder().encode(items), forKey: "session")
@@ -50,12 +50,14 @@ extension Browser {
     }
 
     func background() {
+        for t in tabs where t.currentPolicy?.clear == true { close(t) }
+
         if UserDefaults.standard.bool(forKey: "clearHistory") {
             history = []
             closed = []
         }
         checkpoint()
-        if UserDefaults.standard.bool(forKey: "appLock") || tabs.contains(where: { $0.protected }) {
+        if UserDefaults.standard.bool(forKey: "appLock") || tabs.contains(where: { $0.protected || $0.currentPolicy?.face == true }) {
             locked = true
         }
     }
@@ -128,7 +130,7 @@ struct TabShelf: View {
                                     dismiss()
                                     browser.selected = t.id
                                 } label: {
-                                    Text(t.protected ? "Защищено" : t.secret ? "Инкогнито" : t.page?.title ?? t.pending?.host ?? "Новая")
+                                    Text((t.protected || t.currentPolicy?.face == true) ? "Защищено" : t.secret ? "Инкогнито" : t.page?.title ?? t.pending?.host ?? "Новая")
                                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 Button { browser.close(t); filter = "" } label: { Image(systemName: "xmark.circle.fill") }

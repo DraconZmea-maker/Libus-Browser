@@ -6,16 +6,27 @@ on:
 permissions:
   contents: read
 jobs:
+  editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 Tests/verify.py
+      - name: Test editor in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/editor" playwright-core@1.52.0 --ignore-scripts
+          NODE_PATH="$RUNNER_TEMP/editor/node_modules" node Tests/editor.cjs
   ios:
     runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Test address parsing
-        run: swiftc Libus/Address.swift Tests/main.swift -o /tmp/address-tests && /tmp/address-tests
+      - name: Test address parsing and profile precedence
+        run: swiftc Libus/Address.swift Libus/Policy.swift Tests/main.swift -o /tmp/address-tests && /tmp/address-tests
       - name: Generate project
         run: |
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          mkdir -p Config
           xcodegen generate
       - name: Build for iPhone
         run: |
@@ -26,6 +37,9 @@ jobs:
           ditto build/Build/Products/Release-iphoneos/Libus.app Payload/Libus.app
           test -s Payload/Libus.app/Libus
           test -s Payload/Libus.app/Assets.car
+          test -s Payload/Libus.app/PageEditor.js
+          test -s Payload/Libus.app/PlugIns/LibusWidgets.appex/LibusWidgets
+          plutil -lint Payload/Libus.app/PlugIns/LibusWidgets.appex/Info.plist
           plutil -lint Payload/Libus.app/Info.plist
           zip -qr Libus.ipa Payload
           unzip -tq Libus.ipa
