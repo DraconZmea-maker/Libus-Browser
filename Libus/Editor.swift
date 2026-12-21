@@ -68,8 +68,12 @@ struct Editor: View {
     @AppStorage("rememberEdits") var persist = false
     @State private var value = ""
     @State private var photo: PhotosPickerItem?
-    @State private var fg = "white", bg = "indigo", font = "system-ui"
-    @State private var size = 18.0, x = 0.0, y = 0.0
+    @State private var fg = "white"
+    @State private var bg = "indigo"
+    @State private var font = "system-ui"
+    @State private var size = 18.0
+    @State private var x = 0.0
+    @State private var y = 0.0
     func go(_ mode:String, _ args:[String:Any] = [:]) { dismiss(); tab.edit(mode, options:args) }
     var body: some View {
         Form {
