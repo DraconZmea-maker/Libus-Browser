@@ -48,13 +48,36 @@ struct Tile: View {
         .containerBackground(for:.widget) { LinearGradient(colors:[Color(red:0.06,green:0.04,blue:0.23),.indigo],startPoint:.topLeading,endPoint:.bottomTrailing) }
     }
 }
-struct LibusTile: Widget {
-    let route:String
+struct VoiceTile: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind:"Libus."+route,provider:Provider()) { _ in Tile(route:route) }
-            .configurationDisplayName(Text(route == "voice" ? "Голосовой поиск" : route == "private" ? "Инкогнито" : "Избранное"))
-            .description("Быстрые действия Libus")
-            .supportedFamilies([.systemSmall,.systemMedium,.systemLarge])
+        StaticConfiguration(kind: "Libus.voice", provider: Provider()) { _ in
+            Tile(route: "voice")
+        }
+        .configurationDisplayName("Голосовой поиск")
+        .description("Быстрые действия Libus")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct PrivateTile: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Libus.private", provider: Provider()) { _ in
+            Tile(route: "private")
+        }
+        .configurationDisplayName("Инкогнито")
+        .description("Быстрые действия Libus")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct FavoritesTile: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "Libus.favorites", provider: Provider()) { _ in
+            Tile(route: "favorites")
+        }
+        .configurationDisplayName("Избранное")
+        .description("Быстрые действия Libus")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 struct LiveDownload: Widget {
@@ -83,9 +106,9 @@ struct LiveDownload: Widget {
 @main
 struct LibusWidgets: WidgetBundle {
     var body: some Widget {
-        LibusTile(route:"voice")
-        LibusTile(route:"private")
-        LibusTile(route:"favorites")
+        VoiceTile()
+        PrivateTile()
+        FavoritesTile()
         LiveDownload()
     }
 }
